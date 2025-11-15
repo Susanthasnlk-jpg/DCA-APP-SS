@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>DCA Calculator — Exact logic from your Excel (styled results)</title>
+<style>
+  body{font-family:Inter, Arial; padding:20px; max-width:900px; margin:auto}
+  h1{font-size:20px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .panel{border:1px solid #e2e8f0;padding:14px;border-radius:10px}
+  label{display:block;font-size:13px;margin-bottom:6px}
+  input, select{width:100%;padding:8px;border-radius:6px;border:1px solid #cbd5e1}
+  .results{margin-top:16px}
+  .row{display:flex;gap:12px}
+  .col{flex:1}
+  pre{background:transparent;color:inherit;padding:12px;border-radius:8px;margin:0}
+  button{padding:10px 14px;border-radius:8px;border:none;background:#0ea5a4;color:white;cursor:pointer}
+  .results-inner{padding:12px;border-radius:8px}
+  .green{background:#e6ffef;color:#064e3b;border:1px solid #bbf7d0}
+  .red{background:#ffeef0;color:#7f1d1d;border:1px solid #fca5a5}
+  .mono{font-family:monospace;font-size:13px}
+</style>
+</head>
+<body>
+<h1>DCA Calculator — Exact logic from your Excel (styled results)</h1>
+<p>All inputs are visible (not hidden). Change values and click <strong>Calculate</strong>. The results panel will turn <strong>green</strong> for <em>Long</em> and <strong>red</strong> for <em>Short</em>. It will show only the fields you asked for, in the requested order.</p>
+<div class="grid">
+  <div class="panel">
+    <h3>Inputs</h3>
+    <label>Direction
+      <select id="direction"><option>LONG</option><option>SHORT</option></select>
+    </label>
+    <label>Coin / Pair
+      <input id="coin" placeholder="e.g. BTCUSDT" />
+    </label>
+    <label>Entry Price
+      <input id="entry" type="number" step="0.00000001" />
+    </label>
+    <label>Leverage
+      <input id="leverage" type="number" step="1" />
+    </label>
+    <label>Safety Orders Count (N)
+      <input id="safetyCount" type="number" step="1" />
+    </label>
+    <label>Spacing % (per level)
+      <input id="spacing" type="number" step="0.01" />
+    </label>
+    <label>SL % (per level)
+      <input id="sl" type="number" step="0.01" />
+    </label>
+    <label>TP % (per level)
+      <input id="tp" type="number" step="0.01" />
+    </label>
+    <label>Maintenance Margin Rate (MMR)
+      <input id="mmr" type="number" step="0.0001" />
+    </label>
+    <label>Base Order Size (USDT)
+      <input id="baseSize" type="number" step="0.01" />
+    </label>
+    <label>Safety Order Size Start (USDT)
+      <input id="safetyStart" type="number" step="0.01" />
+    </label>
+    <label>Volume Scale (multiplier)
+      <input id="volScale" type="number" step="0.01" />
+    </label>
+    <label>Fee Rate % (taker)
+      <input id="feeRate" type="number" step="0.001" />
+    </label>
+    <label>First Open Liquidation Price (manual)
+      <input id="manualLiq" type="number" step="0.0001" />
+    </label>
+    <div style="margin-top:10px"><button onclick="calculate()">Calculate</button></div>
+  </div>
+  <div class="panel">
+    <h3>Quick defaults (loaded from your Excel)</h3>
+    <div style="font-size:13px;color:#334155">
+      <p>Defaults are prefilled from your uploaded workbook. Change any input and recalc.</p>
+      <ul>
+        <li>Entry Price: <span id="defEntry"></span></li>
+        <li>Spacing %: <span id="defSpacing"></span></li>
+        <li>SL %: <span id="defSL"></span></li>
+        <li>TP %: <span id="defTP"></span></li>
+        <li>Base Order Size: <span id="defBase"></span></li>
+        <li>Safety Orders Count: <span id="defCount"></span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="results panel" id="results">
+  <h3>Results (Level prices)</h3>
+  <div id="outArea">
+    <div class="results-inner mono" id="resultsInner">Click Calculate to see results.</div>
+  </div>
+</div>
+
+<script>
+// Prefill with values from the Excel file you uploaded
+const defaults = {
+  direction: 'LONG',
+  coin: '',
+  entry: 26.378,
+  leverage: 10,
+  safetyCount: 3,
+  spacing: 3.5,
+  sl: 1.5,
+  tp: 1,
+  mmr: 0.005,
+  baseSize: 50,
+  safetyStart: 50,
+  volScale: 1.2,
+  feeRate: 0.06,
+  manualLiq: 23.993
+};
+
+function setDefaults(){
+  document.getElementById('direction').value = defaults.direction;
+  document.getElementById('coin').value = defaults.coin;
+  document.getElementById('entry').value = defaults.entry;
+  document.getElementById('leverage').value = defaults.leverage;
+  document.getElementById('safetyCount').value = defaults.safetyCount;
+  document.getElementById('spacing').value = defaults.spacing;
+  document.getElementById('sl').value = defaults.sl;
+  document.getElementById('tp').value = defaults.tp;
+  document.getElementById('mmr').value = defaults.mmr;
+  document.getElementById('baseSize').value = defaults.baseSize;
+  document.getElementById('safetyStart').value = defaults.safetyStart;
+  document.getElementById('volScale').value = defaults.volScale;
+  document.getElementById('feeRate').value = defaults.feeRate;
+  document.getElementById('manualLiq').value = defaults.manualLiq;
+
+  document.getElementById('defEntry').innerText = defaults.entry;
+  document.getElementById('defSpacing').innerText = defaults.spacing + '%';
+  document.getElementById('defSL').innerText = defaults.sl + '%';
+  document.getElementById('defTP').innerText = defaults.tp + '%';
+  document.getElementById('defBase').innerText = defaults.baseSize + ' USDT';
+  document.getElementById('defCount').innerText = defaults.safetyCount;
+}
+
+// Calculation logic now matches your Excel sheet exactly:
+// Level0 Order = Entry
+// Level0 SL   = Entry * (1 - SL%)
+// Level0 TP   = Entry * (1 + TP%)
+// Level(i+1) Order = Level(i) Order * (1 - Spacing%)
+// Level(i) SL = Level(i) Order * (1 - SL%)
+// Level(i) TP = Level(i) Order * (1 + TP%)
+
+function calculate(){
+  const direction = document.getElementById('direction').value || 'LONG';
+  const entry = parseFloat(document.getElementById('entry').value);
+  const spacing = parseFloat(document.getElementById('spacing').value)/100;
+  const slPercent = parseFloat(document.getElementById('sl').value)/100;
+  const tp = parseFloat(document.getElementById('tp').value)/100;
+  const count = parseInt(document.getElementById('safetyCount').value,10);
+  const manualLiq = parseFloat(document.getElementById('manualLiq').value);
+
+  if(isNaN(entry) || entry<=0){ alert('Enter a valid Entry Price'); return; }
+
+  // Helper functions
+  function round(v){ return Math.round(v*100000000)/100000000; }
+  function fmt(v){ return (Math.round(v*100000)/100000).toFixed(5); }
+
+  // Level 0
+  const level0 = {orderPrice: entry};
+  level0.slPrice = round(level0.orderPrice * (1 - slPercent));
+  level0.tpPrice = round(level0.orderPrice * (1 + tp));
+
+  // Level 1 (derived from Level 0)
+  const level1 = {};
+  level1.orderPrice = round(level0.orderPrice * (1 - spacing));
+  level1.slPrice = round(level1.orderPrice * (1 - slPercent));
+  level1.tpPrice = round(level1.orderPrice * (1 + tp));
+
+  // Level 2 (derived from Level 1)
+  const level2 = {};
+  level2.orderPrice = round(level1.orderPrice * (1 - spacing));
+  level2.slPrice = round(level2.orderPrice * (1 - slPercent));
+  level2.tpPrice = round(level2.orderPrice * (1 + tp));
+
+  // Use manualLiq as Level 0 Liquidation Price if provided; otherwise mark as N/A
+  const level0Liq = (!isNaN(manualLiq) && manualLiq>0) ? manualLiq : null;
+
+  // Build output in the exact order the user requested:
+  // Level 0 TP Price:, Level 0 Order Price:, Level 1 Order Price:, Level 2 Order Price:, Level 2 SL Price:, Level 0 Liquidation Price:
+  const lines = [];
+  lines.push(`Level 0 TP Price: ${fmt(level0.tpPrice)}`);
+  lines.push(`Level 0 Order Price: ${fmt(level0.orderPrice)}`);
+  lines.push(`Level 1 Order Price: ${fmt(level1.orderPrice)}`);
+  lines.push(`Level 2 Order Price: ${fmt(level2.orderPrice)}`);
+  lines.push(`Level 2 SL Price: ${fmt(level2.slPrice)}`);
+  lines.push(`Level 0 Liquidation Price: ${level0Liq===null ? 'N/A' : fmt(level0Liq)}`);
+
+  // Apply color styling based on direction
+  const resultsInner = document.getElementById('resultsInner');
+  if(direction.toUpperCase() === 'LONG'){
+    resultsInner.classList.remove('red');
+    resultsInner.classList.add('green');
+  } else {
+    resultsInner.classList.remove('green');
+    resultsInner.classList.add('red');
+  }
+
+  resultsInner.innerText = lines.join('\n\n');
+}
+
+// Expose round/format to the global scope (used for testing/debugging if needed)
+window.round = v => Math.round(v*100000000)/100000000;
+window.format = v => (Math.round(v*100000)/100000).toFixed(5);
+
+setDefaults();
+</script>
+</body>
+</html>
